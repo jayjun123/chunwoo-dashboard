@@ -924,7 +924,8 @@ const ScheduleManagement = ({
       searchFiltered = baseList.filter(site => 
         (site.name && site.name.toLowerCase().includes(searchLower)) ||
         (site.companyName && site.companyName.toLowerCase().includes(searchLower)) ||
-        (site.manager && site.manager.toLowerCase().includes(searchLower))
+        (site.manager && site.manager.toLowerCase().includes(searchLower)) ||
+        (site.address && site.address.toLowerCase().includes(searchLower))
       );
     }
     
@@ -2699,7 +2700,7 @@ const ScheduleManagement = ({
               </Box>
               <TextField
                 size="small"
-                placeholder="현장명, 회사명, 소장명 검색"
+                placeholder="현장명, 회사명, 소장명, 주소 검색"
                 value={siteSearchTerm}
                 sx={{ 
                   width: '100%',

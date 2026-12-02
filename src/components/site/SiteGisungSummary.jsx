@@ -11,7 +11,7 @@ import {
   Chip,
   CircularProgress,
 } from '@mui/material';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, getDocs, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { formatNumber } from '../../utils/formatUtils';
 
@@ -40,9 +40,61 @@ function calcBalance(row, allRows, contractAmount, advance) {
  * 현장상세정보 — 기타사항 아래 기성현황 요약
  * 차수 · 기성월 · 선급금 · 전회기성 · 금회기성 · 잔액 · 청구상태 · 입금확인
  */
+const PAYMENT_CYCLE = ['미입금', '입금완료', '일부분', '악성'];
+
+function nextPaymentStatus(current) {
+  const idx = PAYMENT_CYCLE.indexOf(current || '미입금');
+  if (idx === -1) return '입금완료';
+  return PAYMENT_CYCLE[(idx + 1) % PAYMENT_CYCLE.length];
+}
+
+function paymentChipSx(status) {
+  const paid = status === '입금완료';
+  const partial = status === '일부분';
+  const bad = status === '악성';
+  return {
+    height: 24,
+    fontWeight: 700,
+    cursor: 'pointer',
+    bgcolor: paid ? '#ffd600' : partial ? '#ff9800' : bad ? '#f44336' : '#757575',
+    color: paid ? '#000' : '#fff',
+    '&:hover': {
+      bgcolor: paid ? '#ffed4e' : partial ? '#ffb74d' : bad ? '#ef5350' : '#616161',
+    },
+  };
+}
+
+async function syncClaimStatusToClaims(gisungItem, newStatus) {
+  try {
+    const claimsSnapshot = await getDocs(
+      query(collection(db, 'claims'), where('siteName', '==', gisungItem.name))
+    );
+    if (claimsSnapshot.empty) return;
+
+    const claimStatusMap = { 청구완료: 'O', 미청구: 'X' };
+    const newClaimStatus = claimStatusMap[newStatus] || 'X';
+    const gisungSequence = gisungItem.sequence || '';
+    const gisungAmount = Number(gisungItem.gisungAmount) || 0;
+
+    for (const claimDoc of claimsSnapshot.docs) {
+      const claim = claimDoc.data();
+      const amountMatch = Math.abs(gisungAmount - (Number(claim.claimAmount) || 0)) < 1;
+      if ((claim.sequence || '') === gisungSequence && amountMatch) {
+        await updateDoc(doc(db, 'claims', claimDoc.id), {
+          claimStatus: newClaimStatus,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (error) {
+    console.error('청구페이지 연동 실패:', error);
+  }
+}
+
 export default function SiteGisungSummary({ selectedSite, form, isMobile }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [updatingKey, setUpdatingKey] = useState('');
 
   const siteName = selectedSite?.name || form?.name || '';
   const siteId = selectedSite?.id || '';
@@ -95,6 +147,41 @@ export default function SiteGisungSummary({ selectedSite, form, isMobile }) {
   }, [siteName, siteId]);
 
   const displayRows = useMemo(() => rows, [rows]);
+
+  const handleClaimStatusChange = async (row) => {
+    if (updatingKey) return;
+    const newStatus = row.claimStatus === '청구완료' ? '미청구' : '청구완료';
+    setUpdatingKey(`${row.id}-claim`);
+    try {
+      await updateDoc(doc(db, 'gisung', row.id), {
+        claimStatus: newStatus,
+        updatedAt: serverTimestamp(),
+      });
+      await syncClaimStatusToClaims(row, newStatus);
+    } catch (error) {
+      console.error('청구상태 변경 실패:', error);
+      alert('청구상태 변경에 실패했습니다: ' + error.message);
+    } finally {
+      setUpdatingKey('');
+    }
+  };
+
+  const handlePaymentStatusChange = async (row) => {
+    if (updatingKey) return;
+    const newStatus = nextPaymentStatus(row.paymentStatus);
+    setUpdatingKey(`${row.id}-payment`);
+    try {
+      await updateDoc(doc(db, 'gisung', row.id), {
+        paymentStatus: newStatus,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error('입금확인 변경 실패:', error);
+      alert('입금확인 변경에 실패했습니다: ' + error.message);
+    } finally {
+      setUpdatingKey('');
+    }
+  };
 
   if (!selectedSite && !siteName) return null;
 
@@ -162,8 +249,7 @@ export default function SiteGisungSummary({ selectedSite, form, isMobile }) {
               {displayRows.map((row) => {
                 const balance = calcBalance(row, displayRows, contractAmount, advance);
                 const claimOk = row.claimStatus === '청구완료';
-                const paid = row.paymentStatus === '입금완료';
-                const unpaid = row.paymentStatus === '미수금';
+                const paymentLabel = row.paymentStatus || '미입금';
                 return (
                   <TableRow
                     key={row.id}
@@ -192,25 +278,30 @@ export default function SiteGisungSummary({ selectedSite, form, isMobile }) {
                       <Chip
                         label={claimOk ? '청구완료' : '미청구'}
                         size="small"
+                        clickable
+                        disabled={!!updatingKey}
+                        onClick={() => handleClaimStatusChange(row)}
                         sx={{
                           height: 24,
                           fontSize: isMobile ? '0.75rem' : '0.8rem',
                           bgcolor: claimOk ? '#4caf50' : '#ff9800',
                           color: '#fff',
                           fontWeight: 700,
+                          cursor: 'pointer',
+                          '&:hover': { bgcolor: claimOk ? '#45a049' : '#f57c00' },
                         }}
                       />
                     </TableCell>
                     <TableCell sx={cellSx(isMobile)}>
                       <Chip
-                        label={row.paymentStatus || '미입금'}
+                        label={paymentLabel}
                         size="small"
+                        clickable
+                        disabled={!!updatingKey}
+                        onClick={() => handlePaymentStatusChange(row)}
                         sx={{
-                          height: 24,
+                          ...paymentChipSx(paymentLabel),
                           fontSize: isMobile ? '0.75rem' : '0.8rem',
-                          fontWeight: 700,
-                          bgcolor: paid ? '#ffd600' : unpaid ? '#f44336' : '#757575',
-                          color: paid ? '#000' : '#fff',
                         }}
                       />
                     </TableCell>
