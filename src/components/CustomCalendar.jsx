@@ -77,8 +77,8 @@ function abbreviateOneTeam(raw) {
   return `${person.charAt(0)}팀`;
 }
 
-function abbreviateTeamLabel(raw) {
-  if (!raw) return '';
+function abbreviateTeamLabels(raw) {
+  if (!raw) return [];
   const seen = new Set();
   const labels = [];
   String(raw).split(/[,、/]/).forEach((part) => {
@@ -88,7 +88,52 @@ function abbreviateTeamLabel(raw) {
       labels.push(label);
     }
   });
-  return labels.join('·');
+  return labels;
+}
+
+/** 다크 셀 위에서 서로 구분되는 밝은 색. 자주 쓰는 팀은 고정. */
+const TEAM_LABEL_COLORS = {
+  본팀: '#38bdf8',
+  김팀: '#fbbf24',
+  오팀: '#4ade80',
+  전팀: '#f472b6',
+  이팀: '#c084fc',
+  박팀: '#fb923c',
+  최팀: '#a3e635',
+  정팀: '#22d3ee',
+  강팀: '#fb7185',
+  조팀: '#818cf8',
+  윤팀: '#2dd4bf',
+  장팀: '#facc15',
+  임팀: '#e879f9',
+  한팀: '#86efac',
+  서팀: '#60a5fa',
+  신팀: '#fda4af',
+  권팀: '#a78bfa',
+  황팀: '#fcd34d',
+  안팀: '#5eead4',
+  송팀: '#f9a8d4',
+  홍팀: '#fdba74',
+  유팀: '#93c5fd',
+  협력팀: '#d8b4fe',
+  외주팀: '#fdba74',
+  직영팀: '#67e8f9',
+};
+
+const TEAM_LABEL_COLOR_FALLBACK = [
+  '#7dd3fc', '#86efac', '#fde047', '#f9a8d4', '#c4b5fd',
+  '#fdba74', '#5eead4', '#a5b4fc', '#bef264', '#fda4af',
+  '#67e8f9', '#fcd34d', '#fb7185', '#4ade80', '#e879f9',
+];
+
+function teamLabelColor(label) {
+  if (TEAM_LABEL_COLORS[label]) return TEAM_LABEL_COLORS[label];
+  let hash = 2166136261;
+  for (const ch of label) {
+    hash ^= ch.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return TEAM_LABEL_COLOR_FALLBACK[(hash >>> 0) % TEAM_LABEL_COLOR_FALLBACK.length];
 }
 
 const CustomCalendar = (props) => {
@@ -201,12 +246,16 @@ const CustomCalendar = (props) => {
   }, [teamLookupSites]);
 
   const teamLabelForItem = (item) => {
-    if (!scheduleShowsWeather(item?.type)) return '';
+    if (!scheduleShowsWeather(item?.type)) return { parts: [], raw: '' };
     const site = (item?.siteId && siteById.get(item.siteId))
       || siteByName.get((item?.siteName || '').trim())
       || null;
     const raw = site?.team || site?.constructionTeam || site?.constructionManager || item?.team || item?.constructionTeam || '';
-    return { label: abbreviateTeamLabel(raw), raw: String(raw || '').trim() };
+    const parts = abbreviateTeamLabels(raw).map((label) => ({
+      label,
+      color: teamLabelColor(label),
+    }));
+    return { parts, raw: String(raw || '').trim() };
   };
 
   // 오늘 날짜 확인
@@ -1701,21 +1750,28 @@ const CustomCalendar = (props) => {
                                       {/* 시공팀 짧은 표기 - 날씨 앞 */}
                                       {(() => {
                                         const team = teamLabelForItem(item);
-                                        if (!team.label) return null;
+                                        if (!team.parts.length) return null;
                                         return (
                                           <Box
                                             component="span"
-                                            title={team.raw || team.label}
+                                            title={team.raw || team.parts.map((part) => part.label).join('·')}
                                             sx={{
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
                                               fontSize: { xs: '0.68rem', md: '0.72rem' },
                                               fontWeight: 800,
-                                              color: '#ffd54f',
                                               lineHeight: 1,
                                               flexShrink: 0,
                                               whiteSpace: 'nowrap',
+                                              textShadow: '0 0 2px rgba(0,0,0,0.95), 0 1px 1px rgba(0,0,0,0.9)',
                                             }}
                                           >
-                                            {team.label}
+                                            {team.parts.map((part, index) => (
+                                              <Box component="span" key={part.label} sx={{ color: part.color }}>
+                                                {index > 0 ? '·' : ''}
+                                                {part.label}
+                                              </Box>
+                                            ))}
                                           </Box>
                                         );
                                       })()}
