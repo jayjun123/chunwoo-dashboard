@@ -2957,6 +2957,7 @@ const ScheduleManagement = ({
               selectedItems={selectedItems}
               onDeleteSelected={handleDeleteSelected}
               sites={filteredSites}
+              lookupSites={sites}
               selectedDate={selectedDate}
               copiedItem={copiedItem}
               onExcel={handleExcel}

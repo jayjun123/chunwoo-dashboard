@@ -62,6 +62,35 @@ function scheduleShowsWeather(typeStr) {
   return scheduleTypeTokens(typeStr).some((tok) => ['현장', '현설', '실측', '기타'].includes(tok));
 }
 
+const KEEP_TEAM_LABELS = new Set(['본팀', '협력팀', '외주팀', '직영팀']);
+
+/** 김성구소장팀 → 김팀, 오태훈팀 → 오팀, 본팀 → 본팀 */
+function abbreviateOneTeam(raw) {
+  let name = String(raw || '').trim().replace(/\s+/g, '').replace(/^\[협력\]/, '');
+  if (!name) return '';
+  if (!name.endsWith('팀')) name += '팀';
+  if (KEEP_TEAM_LABELS.has(name)) return name;
+  const base = name.slice(0, -1);
+  if (base.length <= 1) return name;
+  const person = base.replace(/소장$/, '');
+  if (!person) return name;
+  return `${person.charAt(0)}팀`;
+}
+
+function abbreviateTeamLabel(raw) {
+  if (!raw) return '';
+  const seen = new Set();
+  const labels = [];
+  String(raw).split(/[,、/]/).forEach((part) => {
+    const label = abbreviateOneTeam(part);
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  });
+  return labels.join('·');
+}
+
 const CustomCalendar = (props) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -139,6 +168,7 @@ const CustomCalendar = (props) => {
     onCellClick,
     onCellDoubleClick,
     sites = [],
+    lookupSites,
     onOpenPopup,
     onAddSchedule,
     onSiteNameDoubleClick,
@@ -152,6 +182,32 @@ const CustomCalendar = (props) => {
 
   // 현장명 중복 제거
   const uniqueSiteNames = [...new Set(sites.map(site => site?.name).filter(Boolean))];
+
+  const teamLookupSites = lookupSites?.length ? lookupSites : sites;
+  const siteById = useMemo(() => {
+    const map = new Map();
+    teamLookupSites.forEach((site) => {
+      if (site?.id) map.set(site.id, site);
+    });
+    return map;
+  }, [teamLookupSites]);
+  const siteByName = useMemo(() => {
+    const map = new Map();
+    teamLookupSites.forEach((site) => {
+      const name = (site?.name || '').trim();
+      if (name && !map.has(name)) map.set(name, site);
+    });
+    return map;
+  }, [teamLookupSites]);
+
+  const teamLabelForItem = (item) => {
+    if (!scheduleShowsWeather(item?.type)) return '';
+    const site = (item?.siteId && siteById.get(item.siteId))
+      || siteByName.get((item?.siteName || '').trim())
+      || null;
+    const raw = site?.team || site?.constructionTeam || site?.constructionManager || item?.team || item?.constructionTeam || '';
+    return { label: abbreviateTeamLabel(raw), raw: String(raw || '').trim() };
+  };
 
   // 오늘 날짜 확인
   const today = new Date();
@@ -532,41 +588,43 @@ const CustomCalendar = (props) => {
       tabIndex={0}
       sx={{
         width: '100%',
-        height: { xs: 'calc(100vh - 53px - 70px)', md: 'calc(100vh - 100px)' }, // PC에서 100px 줄임
-        minHeight: { xs: 'calc(100vh - 53px - 70px)', md: 'calc(100vh - 100px)' },
-        maxHeight: { xs: 'calc(100vh - 53px - 70px)', md: 'calc(100vh - 100px)' },
-        position: { xs: 'relative', md: 'static' },
-        top: { xs: '-30px', md: '0' },
-        mr: { xs: '0', md: '0' },
-        pr: { xs: '0', md: '0' },
-        paddingRight: { xs: '0', md: '0' },
-        ml: { xs: '30px', md: '0' },
+        height: { xs: '100%', md: 'calc(100vh - 100px)' },
+        minHeight: { xs: 0, md: 'calc(100vh - 100px)' },
+        maxHeight: { xs: '100%', md: 'calc(100vh - 100px)' },
+        position: 'relative',
+        top: 0,
+        mr: 0,
+        pr: 0,
+        ml: 0,
         display: 'flex',
         flexDirection: 'column',
         gap: 0,
         margin: 0,
-        padding: { xs: 1, md: 2 },
+        padding: { xs: 0.5, md: 2 },
         bgcolor: '#181c24',
-        borderRadius: 4,
+        borderRadius: { xs: 0, md: 4 },
         mt: 0,
         boxSizing: 'border-box',
-        overflow: { xs: 'hidden', md: 'hidden' }, // 모바일에서 스크롤 비활성화
-        outline: 'none', // 포커스 테두리 제거
+        overflow: 'hidden',
+        outline: 'none',
         ...sx
       }}>
       {/* 네비게이션 + 연월 + 버튼 */}
       <Box sx={{
         display: 'flex',
-        flexWrap: 'wrap',
+        flexWrap: { xs: 'nowrap', md: 'wrap' },
         alignItems: 'center',
         justifyContent: 'space-between',
         width: '100%',
         margin: 0,
         padding: 0,
-        mb: 2,
+        mb: { xs: 0.5, md: 2 },
         position: 'relative',
         boxSizing: 'border-box',
-        gap: { xs: 1.5, md: 2 }
+        gap: { xs: 0.5, md: 2 },
+        flexShrink: 0,
+        minHeight: { xs: 40, md: 'auto' },
+        overflow: 'hidden'
       }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1, minWidth: 0 }}>
           {/* 복사 상태 표시 */}
@@ -600,18 +658,18 @@ const CustomCalendar = (props) => {
                 handlePrevDays();
               }
             }} 
-            sx={{ color: '#fff', p: 1, minWidth: 40, minHeight: 40 }}
+            sx={{ color: '#fff', p: { xs: 0.25, md: 1 }, minWidth: { xs: 32, md: 40 }, minHeight: { xs: 32, md: 40 } }}
           >
-            <ChevronLeftIcon sx={{ fontSize: 28 }} />
+            <ChevronLeftIcon sx={{ fontSize: { xs: 22, md: 28 } }} />
           </IconButton>
           <Typography variant="h5" sx={{
             color: '#fff',
             fontWeight: 700,
             letterSpacing: 1,
-            ml: 1,
-            minWidth: 100,
+            ml: { xs: 0, md: 1 },
+            minWidth: { xs: 0, md: 100 },
             textAlign: viewMode === 'month' ? 'left' : 'center',
-            fontSize: { xs: '1.2rem', md: '1.5rem' },
+            fontSize: { xs: '1rem', md: '1.5rem' },
             m: isMobile ? 0 : undefined,
             flexShrink: 0,
             flex: viewMode === 'month' ? 'none' : 1
@@ -621,7 +679,7 @@ const CustomCalendar = (props) => {
                 <Typography
                   sx={{
                     cursor: 'pointer',
-                    fontSize: { xs: '1.2rem', md: '1.5rem' },
+                    fontSize: { xs: '1rem', md: '1.5rem' },
                     '&:hover': {
                       color: '#ff9800',
                       textDecoration: 'underline'
@@ -690,9 +748,9 @@ const CustomCalendar = (props) => {
                 handleNextDays();
               }
             }} 
-            sx={{ color: '#fff', p: 1, minWidth: 40, minHeight: 40 }}
+            sx={{ color: '#fff', p: { xs: 0.25, md: 1 }, minWidth: { xs: 32, md: 40 }, minHeight: { xs: 32, md: 40 } }}
           >
-            <ChevronRightIcon sx={{ fontSize: 28 }} />
+            <ChevronRightIcon sx={{ fontSize: { xs: 22, md: 28 } }} />
           </IconButton>
 
         </Box>
@@ -768,6 +826,7 @@ const CustomCalendar = (props) => {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
           <ToggleButtonGroup value={viewMode} exclusive onChange={onViewModeChange} size="small"
             sx={{
+              display: { xs: 'none', md: 'inline-flex' },
               gap: '6px',
               '& .MuiToggleButton-root': { 
                 p: '6px', 
@@ -800,9 +859,9 @@ const CustomCalendar = (props) => {
           <Tooltip title="현장 찾기">
             <IconButton
               onClick={() => setSiteSearchDialogOpen(true)}
-              sx={isMobile ? { bgcolor: '#6366f1', color: '#fff', p: '6px', ml: '4px', borderRadius: 2, minWidth: 36, minHeight: 36 } : { display: 'none' }}
+              sx={isMobile ? { bgcolor: '#6366f1', color: '#fff', p: '4px', ml: '2px', borderRadius: 2, minWidth: 32, minHeight: 32 } : { display: 'none' }}
             >
-              <SearchIcon sx={{ fontSize: 22 }} />
+              <SearchIcon sx={{ fontSize: 18 }} />
             </IconButton>
           </Tooltip>
           <IconButton
@@ -814,9 +873,9 @@ const CustomCalendar = (props) => {
               onDeleteSelected();
             }}
             disabled={!Array.isArray(selectedItems) || selectedItems.length === 0 || !canDelete}
-            sx={isMobile ? { bgcolor: '#ef4444', color: '#fff', p: '6px', ml: '4px', fontSize: '1.3rem', borderRadius: 2, minWidth: 36, minHeight: 36 } : { display: 'none' }}
+            sx={isMobile ? { bgcolor: '#ef4444', color: '#fff', p: '4px', ml: '2px', fontSize: '1.3rem', borderRadius: 2, minWidth: 32, minHeight: 32 } : { display: 'none' }}
           >
-            <DeleteIcon sx={{ fontSize: 22 }} />
+            <DeleteIcon sx={{ fontSize: 18 }} />
           </IconButton>
 
           {!isMobile && (
@@ -931,8 +990,9 @@ const CustomCalendar = (props) => {
         gap: { xs: '2px', md: '4px' },
         margin: 0,
         padding: 0,
-        mb: 1,
-        boxSizing: 'border-box'
+        mb: { xs: 0.5, md: 1 },
+        boxSizing: 'border-box',
+        flexShrink: 0
       }}>
         {(viewMode === '3days' || viewMode === 'week') ? (
           // 3일보기, 7일보기에서는 실제 날짜의 요일과 날짜 표시
@@ -955,13 +1015,13 @@ const CustomCalendar = (props) => {
                          cell.date && cell.date.getDay() === 6 ? '#3b82f6' : 
                          isHoliday ? '#ef4444' : '#fff',
                   fontWeight: 600,
-                  fontSize: '20px',
+                  fontSize: { xs: '13px', md: '20px' },
                   margin: 0,
                   padding: 0,
                   boxSizing: 'border-box'
                 }}
               >
-                {holidayName && (
+                {holidayName && !isMobile && (
                   <span style={{ fontSize: '16px', color: isHoliday ? '#ef4444' : '#ffa726', fontWeight: 500, marginRight: '4px' }}>
                     {holidayName}
                   </span>
@@ -981,7 +1041,7 @@ const CustomCalendar = (props) => {
                 minHeight: '18px',
                 color: index === 0 ? '#ef4444' : index === 6 ? '#3b82f6' : '#fff',
                 fontWeight: 600,
-                fontSize: '20px',
+                fontSize: { xs: '13px', md: '20px' },
                 margin: 0,
                 padding: 0,
                 boxSizing: 'border-box'
@@ -999,7 +1059,8 @@ const CustomCalendar = (props) => {
         gridTemplateColumns: `repeat(${viewMode === '3days' ? 3 : viewMode === 'week' ? 7 : 7}, 1fr)`,
         gridTemplateRows: viewMode === 'month' ? `repeat(${weekCount}, 1fr)` : '1fr',
         gap: { xs: '2px', md: '4px' },
-        height: { xs: 'calc(100vh - 53px - 70px - 120px)', md: '100%' }, // 모바일에서 헤더+하단바+네비게이션 제외
+        flex: 1,
+        height: { xs: 'auto', md: '100%' },
         width: '100%',
         minHeight: 0,
         position: 'relative',
@@ -1009,9 +1070,9 @@ const CustomCalendar = (props) => {
         pb: 0,
         alignItems: 'stretch',
         justifyContent: 'stretch',
-        overflow: { xs: 'hidden', md: 'hidden' }, // 모바일에서 스크롤 비활성화
+        overflow: 'hidden',
         boxSizing: 'border-box',
-        touchAction: { xs: 'none', md: 'auto' }, // 모바일에서 터치 스크롤 비활성화
+        touchAction: 'auto',
         '& .dragging': {
           zIndex: 99999,
           position: 'relative',
@@ -1146,9 +1207,9 @@ const CustomCalendar = (props) => {
                           {isMobile ? (
                             <>
                               {/* 기념일과 날짜(숫자) - 같은 라인 */}
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                                {/* 기념일 이름 표시 */}
-                                {holidayName && (
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0, overflow: 'hidden' }}>
+                                {/* 모바일에서는 칸이 좁아 기념일 이름을 숨기고 날짜 색만 표시 */}
+                                {holidayName && !isMobile && (
                                   <Typography
                                     sx={{
                                       fontSize: '0.8rem',
@@ -1157,7 +1218,8 @@ const CustomCalendar = (props) => {
                                       margin: 0,
                                       padding: 0,
                                       opacity: cell.isCurrentMonth ? 1 : 0.6,
-                                      lineHeight: 1
+                                      lineHeight: 1,
+                                      whiteSpace: 'nowrap'
                                     }}
                                   >
                                     {holidayName}
@@ -1237,7 +1299,8 @@ const CustomCalendar = (props) => {
                                       margin: 0,
                                       padding: 0,
                                       opacity: cell.isCurrentMonth ? 1 : 0.6,
-                                      lineHeight: 1
+                                      lineHeight: 1,
+                                      whiteSpace: 'nowrap'
                                     }}
                                   >
                                     {holidayName}
@@ -1635,6 +1698,27 @@ const CustomCalendar = (props) => {
                                         gap: '4px'
                                       }}
                                     >
+                                      {/* 시공팀 짧은 표기 - 날씨 앞 */}
+                                      {(() => {
+                                        const team = teamLabelForItem(item);
+                                        if (!team.label) return null;
+                                        return (
+                                          <Box
+                                            component="span"
+                                            title={team.raw || team.label}
+                                            sx={{
+                                              fontSize: { xs: '0.68rem', md: '0.72rem' },
+                                              fontWeight: 800,
+                                              color: '#ffd54f',
+                                              lineHeight: 1,
+                                              flexShrink: 0,
+                                              whiteSpace: 'nowrap',
+                                            }}
+                                          >
+                                            {team.label}
+                                          </Box>
+                                        );
+                                      })()}
                                       {/* 날씨 아이콘 - 현장, 현설, 실측, 기타만 표시 */}
                                       {item.weather && item.weather !== '없음' && scheduleShowsWeather(item.type) && (
                                         <Box
